@@ -15,7 +15,7 @@ comm = MPI.COMM_WORLD
 
 
 
-N = 60
+N = 8
 mesh = dfx.mesh.create_interval(comm, N, [-1.0, 1.0])
 mesh.topology.create_connectivity(mesh.topology.dim - 1, mesh.topology.dim)
 
@@ -46,6 +46,14 @@ source = -ufl.div(flux_ex * ufl.grad(u_ex))
 F = ufl.inner(flux * ufl.grad(uh), ufl.grad(du)) * ufl.dx - source * du * ufl.dx
 
 
+bc_ents = dfx.mesh.exterior_facet_indices(mesh.topology)
+bc_dofs = dfx.fem.locate_dofs_topological(fspace, mesh.topology.dim - 1, bc_ents)
+u_D = dfx.fem.Function(fspace)
+u_D.interpolate(lambda x: eval(str(u_ex)))
+u_D.x.scatter_forward()
+bc = dfx.fem.dirichletbc(u_D, bc_dofs)
+
+
 petsc_options = {
     "snes_type": "newtonls",
     "snes_linesearch_type": "none",
@@ -57,13 +65,6 @@ petsc_options = {
     "pc_factor_mat_solver_type": "mumps",
     "snes_monitor": None,
 }
-
-bc_ents = dfx.mesh.exterior_facet_indices(mesh.topology)
-bc_dofs = dfx.fem.locate_dofs_topological(fspace, mesh.topology.dim - 1, bc_ents)
-u_D = dfx.fem.Function(fspace)
-u_D.interpolate(lambda x: eval(str(u_ex)))
-u_D.x.scatter_forward()
-bc = dfx.fem.dirichletbc(u_D, bc_dofs)
 
 problem = dfpetsc.NonlinearProblem(
     F,
