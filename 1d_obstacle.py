@@ -104,46 +104,105 @@ converged = problem.solver.getConvergedReason()
 num_iter = problem.solver.getIterationNumber()
 
 
-if comm.size == 1:
-    plt.spy(problem.A[:,:])
 
 printroot(f"Solve converged: {converged}, num iterations: {num_iter}")
 
-xs_u, us = gather_plot_data_from_ranks(uh)
-xs_psi, psis = gather_plot_data_from_ranks(psih)
 
+
+num_local_cells = mesh.topology.index_map(mesh.topology.dim).size_local
+cell_bound_dofs = mesh.geometry.dofmap[:num_local_cells]
+cell_bounds = mesh.geometry.x[cell_bound_dofs,0]
+
+U_bound_dofs = Uspace.dofmap.list[:num_local_cells,[0,1]]
+U_bounds = Uspace.tabulate_dof_coordinates()[U_bound_dofs,0]
+
+allclose = comm.allgather(np.allclose(U_bounds, cell_bounds))
+assert all(allclose), "Cell bounds do not match Uspace boundary dofs!"
+
+assert np.diff(cell_bounds[:,0]).min() > 0.0, "Cells are not sorted ascending!"
+
+N_ls = 20
+cell_ls = np.linspace(cell_bounds[:,0], cell_bounds[:,1], N_ls).T
+
+cell_ls_eval = np.zeros((num_local_cells, N_ls, 3), dtype=np.float64)
+cell_ls_eval[:,:,0] = cell_ls
+cell_ls_eval = cell_ls_eval.reshape((-1, 3))
+cell_nums_eval = np.repeat(np.arange(num_local_cells), N_ls)
+
+uh_evals = uh.eval(cell_ls_eval, cell_nums_eval)
+psih_evals = psih.eval(cell_ls_eval, cell_nums_eval)
+
+rank_ls_plot = cell_ls_eval[:,0]
+rank_uh_plot = uh_evals.reshape(-1)
+rank_psih_plot = psih_evals.reshape(-1)
+
+ls_plots = comm.gather(rank_ls_plot, root=0)
+uh_plots = comm.gather(rank_uh_plot, root=0)
+psih_plots = comm.gather(rank_psih_plot, root=0)
 
 if comm.rank == 0:
+
+
     plt.figure()
-    
+
+
     for rank in range(comm.size):
-        xu = xs_u[rank].flatten()
-        u_vals = us[rank].flatten()
-        plt.plot(xu, u_vals, 'k-')
-        
-        for element in range(len(psis[rank])):
-            psi_vals = psis[rank][element].flatten()
-            xpsi = xs_psi[rank][element].flatten()
-            # plt.plot(xpsi, obstacle_function(xpsi[None,:]) + np.exp(psi_vals), 'r--')
-
-            xx_el = np.linspace(xpsi[0], xpsi[-1], 10)
-            plt.plot(xx_el, obstacle_function(xx_el[None,:]) + np.exp(np.interp(xx_el, xpsi, psi_vals)), 'r--')
+        r_ls_plot = ls_plots[rank]
+        r_uh_plot = uh_plots[rank]
+        r_psih_plot = psih_plots[rank]
 
 
-    plt.plot([], [], 'k-', label="uh")
-    plt.plot([], [], 'r--', label="uh^*")
+        plt.plot(r_ls_plot, r_uh_plot, 'k-')
+        plt.plot(r_ls_plot, obstacle_function(r_ls_plot.reshape(1, -1)) + np.exp(r_psih_plot), 'r--')
+        plt.plot(r_ls_plot, obstacle_function(r_ls_plot.reshape(1, -1)), 'b:')
 
-    xx = np.linspace(-1.0, 1.0, 100)
-    plt.plot(xx, obstacle_function(np.array([xx])), 'b:', label="obstacle")
+
+    plt.plot([], [], 'b:', label="obstacle")
+    plt.plot([], [], 'k-', label="$u_h$")
+    plt.plot([], [], 'r--', label="$u_h^*$")
     plt.legend()
 
 
-if comm.rank == 0:
+    
     plt.figure()
+
+
     for rank in range(comm.size):
-        for element in range(len(psis[rank])):
-            x = xs_psi[rank][element].flatten()
-            psi_vals = psis[rank][element].flatten()
-            plt.plot(x, psi_vals, 'k-')
+        r_ls_plot = ls_plots[rank]
+        r_uh_plot = uh_plots[rank]
+        r_psih_plot = psih_plots[rank]
+
+
+        plt.plot(r_ls_plot, r_uh_plot - obstacle_function(r_ls_plot.reshape(1, -1)), 'k-')
+        plt.plot(r_ls_plot, np.exp(r_psih_plot), 'r--')
+        plt.axhline(0.0, color='b', linestyle=':')
+
+
+    plt.plot([], [], 'k-', label=r"$u_h - \phi$")
+    plt.plot([], [], 'r--', label=r"$u_h^* - \phi$")
+    plt.legend()
+
+
+    plt.figure()
+
+
+    for rank in range(comm.size):
+        r_ls_plot = ls_plots[rank]
+        r_uh_plot = uh_plots[rank]
+        r_psih_plot = psih_plots[rank]
+
+
+        plt.plot(r_ls_plot, np.fmin(0.0, r_uh_plot - obstacle_function(r_ls_plot.reshape(1, -1))), 'k-')
+        plt.plot(r_ls_plot, np.fmin(0.0, np.exp(r_psih_plot)), 'r--')
+        plt.axhline(0.0, color='b', linestyle=':')
+
+
+    plt.plot([], [], 'k-', label=r"$\mathrm{min}(0.0, u_h - \phi)$")
+    plt.plot([], [], 'r--', label=r"$\mathrm{min}(0.0, u_h^* - \phi)$")
+    plt.legend()
+
+
+
+
 
 plt.show()
