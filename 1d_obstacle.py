@@ -53,10 +53,6 @@ p = 4
 
 # Uspace = "CG_p" + "Bubble(p+n)"
 # Wspace = "DGp-1"
-# mixed_el = basix.ufl.mixed_element([
-#     basix.ufl.element("Lagrange", mesh.basix_cell(), p),
-#     basix.ufl.element("Lagrange", mesh.basix_cell(), p-1, discontinuous=True)
-# ])
 # Does not work, strange error in constructing bubble element.
 
 Uspace = dfx.fem.functionspace(mesh, ("CG", p))
@@ -317,4 +313,4 @@ if comm.rank == 0:
     plt.ylabel("Error norm")
 
 
-plt.show()
+    plt.show()
