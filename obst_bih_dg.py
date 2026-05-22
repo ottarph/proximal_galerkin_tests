@@ -25,8 +25,10 @@ def obstacle_function(x):
 alpha_0 = 0.1
 
 N = 10
-mesh = dfx.mesh.create_rectangle(comm, [[-1.0, -1.0], [1.0, 1.0]], [N, N], cell_type=dfx.mesh.CellType.triangle,
-                                 diagonal=dfx.mesh.DiagonalType.crossed)
+mesh = dfx.mesh.create_rectangle(comm, [[-1.0, -1.0], [1.0, 1.0]], [N, N], 
+                                 cell_type=dfx.mesh.CellType.triangle,
+                                #  diagonal=dfx.mesh.DiagonalType.crossed,
+                                 )
 mesh.topology.create_connectivity(mesh.topology.dim - 1, mesh.topology.dim)
 
 
@@ -38,7 +40,7 @@ dS = ufl.Measure("dS", domain=mesh)
 ds = ufl.Measure("ds", domain=mesh)
 n = ufl.FacetNormal(mesh)
 
-p = 2
+p = 3
 Uspace = dfx.fem.functionspace(mesh, ("CG", p))
 Wspace = dfx.fem.functionspace(mesh, ("DG", 0))
 

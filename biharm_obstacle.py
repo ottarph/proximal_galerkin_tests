@@ -22,23 +22,22 @@ def obstacle_function(h, a, x):
 
 
 
-N = 4
-p = 5
-alpha_0 = 1.0e-3
+N = 40
+p = 2
+alpha_0 = 1.0e-1
 
 cell_type = [
     dfx.mesh.CellType.triangle,
     dfx.mesh.CellType.quadrilateral,
 ][1]
 
-INCREMENT_TOL = 1e-4
+INCREMENT_TOL = 1e-6
 MAX_ITER = 50
 
 petsc_options = {
     # https://petsc.org/release/manualpages/SNES/SNESSetFromOptions/
     "snes_type": "newtonls",
-    # "snes_type": "newtontr",
-    "snes_linesearch_type": "bisection",
+    "snes_linesearch_type": "bt",
     "snes_stol": 1e-8,
     "snes_atol": 1e-8,
     "snes_rtol": 1e-8,
@@ -61,26 +60,20 @@ dx = ufl.Measure("dx", domain=mesh)#, metadata={"quadrature_degree": 8})
 
 Uspace = dfx.fem.functionspace(mesh, ("CG", p))
 Vspace = dfx.fem.functionspace(mesh, ("CG", p))
-# Psispace = dfx.fem.functionspace(mesh, ("DG", p - 2))
+Psispace = dfx.fem.functionspace(mesh, ("DG", 0))
 Psispace = dfx.fem.functionspace(mesh, ("CG", p - 1))
 MixedSpace = ufl.MixedFunctionSpace(Uspace, Vspace, Psispace)
 
 
-uh_list = []
-psih_list = []
 
-
-uh = dfx.fem.Function(Uspace)
+uh = dfx.fem.Function(Uspace, name="u")
 uh_last = dfx.fem.Function(Uspace)
-# du = ufl.TestFunction(Uspace)
 
-vh = dfx.fem.Function(Vspace)
+vh = dfx.fem.Function(Vspace, name="v")
 vh_last = dfx.fem.Function(Vspace)
-# dv = ufl.TestFunction(Vspace)
 
-psih = dfx.fem.Function(Psispace)
+psih = dfx.fem.Function(Psispace, name="psi")
 psih_last = dfx.fem.Function(Psispace)
-# dpsi = ufl.TestFunction(Psispace)
 
 du, dv, dpsi = ufl.TestFunctions(MixedSpace)
 
@@ -117,12 +110,6 @@ bc = dfx.fem.dirichletbc(u_D, bc_dofs)
 
 
 
-
-printroot("Nonlinear solver options:")
-for k, v in petsc_options.items():
-    printroot(f"  {k}: {v}")
-
-
 problem = dfpetsc.NonlinearProblem(
     ufl.extract_blocks(F),
     [uh, vh, psih],
@@ -133,19 +120,21 @@ problem = dfpetsc.NonlinearProblem(
 
 stdout.flush()
 
-# u_vis_space = dfx.fem.functionspace(mesh, ("CG", p+mesh.topology.dim))
-u_vis_space = dfx.fem.functionspace(mesh, ("CG", p))
+u_vis_space = Uspace.clone()
 u_vis = dfx.fem.Function(u_vis_space)
 policy = dfx.io.VTXMeshPolicy.reuse
 policy = dfx.io.VTXMeshPolicy.update
 
 OUTPUT_DIR = Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
-out_path_u = OUTPUT_DIR / "obst_bih.bp"
+out_path_u = OUTPUT_DIR / "obst_bih_u.bp"
 
 writer_u = dfx.io.VTXWriter(comm, out_path_u, [u_vis], mesh_policy=policy)
+writer_v = dfx.io.VTXWriter(comm, OUTPUT_DIR / "obst_bih_v.bp", [vh], mesh_policy=policy)
+writer_psi = dfx.io.VTXWriter(comm, OUTPUT_DIR / "obst_bih_psi.bp", [psih], mesh_policy=policy)
 
-increment_form = dfx.fem.form(ufl.inner(ufl.grad(uh - uh_last), ufl.grad(uh - uh_last)) * ufl.dx)
+# increment_form = dfx.fem.form(ufl.inner(ufl.grad(uh - uh_last), ufl.grad(uh - uh_last)) * ufl.dx)
+increment_form = dfx.fem.form(ufl.inner(ufl.grad(vh - vh_last), ufl.grad(vh - vh_last)) * ufl.dx)
 increment_norm = np.inf
 iter = 0
 
@@ -170,7 +159,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
 
 
     if num_iter < 5:
-        alpha.value *= 1.5
+        alpha.value *= 2.0
         # alpha.value += 0.2 * alpha_0
         pass
     elif num_iter > 10:
@@ -180,7 +169,8 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     increment_hist.append(increment_norm)
     u_vis.interpolate(uh)
     writer_u.write(iter)
-
+    writer_v.write(iter)
+    writer_psi.write(iter)
     iter += 1
 
     # Check convergence
@@ -199,5 +189,14 @@ if increment_norm <= INCREMENT_TOL:
 printroot(f"{uh.x.array.shape = }, {vh.x.array.shape = }, {psih.x.array.shape = }")
 
 writer_u.close()
+writer_v.close()
+writer_psi.close()
 
+plt.figure()
+plt.semilogy(np.arange(iter), np.array(increment_hist), 'k-')
+plt.title("Increment norm history")
+plt.xlabel("Iteration")
+plt.ylabel("Increment norm")
+
+plt.show()
 

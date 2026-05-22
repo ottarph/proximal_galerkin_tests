@@ -22,7 +22,7 @@ def obstacle_function(x):
 
 
 
-N = 40
+N = 20
 mesh = dfx.mesh.create_rectangle(comm, [[-1.0, -1.0], [1.0, 1.0]], [N, N], cell_type=dfx.mesh.CellType.triangle)
 mesh.topology.create_connectivity(mesh.topology.dim - 1, mesh.topology.dim)
 
@@ -30,12 +30,13 @@ mesh.topology.create_connectivity(mesh.topology.dim - 1, mesh.topology.dim)
 printroot(f"num global cells: {mesh.topology.index_map(mesh.topology.dim).size_global}")
 printroot(f"num local cells: {comm.gather(mesh.topology.index_map(mesh.topology.dim).size_local, root=0)}")
 
-dx = ufl.Measure("dx", domain=mesh, metadata={"quadrature_degree": 8})
+dx = ufl.Measure("dx", domain=mesh)#, metadata={"quadrature_degree": 8})
 
-p = 2
+p = 4
 
 USE_BUBBLE = True
-
+USE_CONT_LATENT = False
+assert not (USE_BUBBLE and USE_CONT_LATENT), "Cannot use both bubble and continuous latent space!"
 
 if USE_BUBBLE:
     enriched_element = basix.ufl.enriched_element(
@@ -43,10 +44,16 @@ if USE_BUBBLE:
         basix.ufl.element("Bubble", mesh.basix_cell(), p + mesh.topology.dim)],
     )
     Uspace = dfx.fem.functionspace(mesh, enriched_element)
+    Wspace = dfx.fem.functionspace(mesh, ("DG", p - 1))
+
+elif USE_CONT_LATENT:
+    Uspace = dfx.fem.functionspace(mesh, ("CG", p))
+    Wspace = dfx.fem.functionspace(mesh, ("CG", p - 1))
+
 else:
     Uspace = dfx.fem.functionspace(mesh, ("CG", p + 1))
+    Wspace = dfx.fem.functionspace(mesh, ("DG", p - 1))
 
-Wspace = dfx.fem.functionspace(mesh, ("DG", p - 1))
 
 MixedSpace = ufl.MixedFunctionSpace(Uspace, Wspace)
 
@@ -65,8 +72,8 @@ dpsi = ufl.TestFunction(Wspace)
 
 du, dpsi = ufl.TestFunctions(MixedSpace)
 
-
-alpha = dfx.fem.Constant(mesh, 1.0)
+alpha_0 = 0.1
+alpha = dfx.fem.Constant(mesh, alpha_0)
 phi = obstacle_function(ufl.SpatialCoordinate(mesh))
 
 
@@ -89,16 +96,17 @@ bc = dfx.fem.dirichletbc(u_D, bc_dofs)
 
 
 
-INCREMENT_TOL = 1e-8
+INCREMENT_TOL = 1e-6
 MAX_ITER = 50
 
 petsc_options = {
+    # https://petsc.org/release/manualpages/SNES/SNESSetFromOptions/
     "snes_type": "newtonls",
-    "snes_linesearch_type": "none",
+    "snes_linesearch_type": "bt",
     "snes_stol": 1e-8,
     "snes_atol": 1e-8,
     "snes_rtol": 1e-8,
-    "snes_max_it": 20,
+    "snes_max_it": 40,
     "ksp_type": "preonly",
     "pc_type": "lu",
     "pc_factor_mat_solver_type": "mumps",
@@ -159,10 +167,10 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     if num_iter < 5:
         alpha.value *= 2.0
         # alpha.value += 0.2
-        # pass
+        pass
     elif num_iter > 10:
         alpha.value *= 0.5
-    alpha.value = max(min(alpha.value, 1e10), 1e0)
+    alpha.value = max(min(alpha.value, 1e10), alpha_0)
 
     increment_hist.append(increment_norm)
     u_vis.interpolate(uh)
@@ -171,6 +179,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
 
     # Check convergence
     if converged < 0:
+        # https://petsc.org/release/manualpages/SNES/SNESConvergedReason/
         printroot("Nonlinear solve did not converge!")
         break
 
