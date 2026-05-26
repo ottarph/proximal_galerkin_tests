@@ -38,7 +38,7 @@ printroot(f"num local cells: {comm.gather(mesh.topology.index_map(mesh.topology.
 dx = ufl.Measure("dx", domain=mesh)
 dS = ufl.Measure("dS", domain=mesh)
 ds = ufl.Measure("ds", domain=mesh)
-n = ufl.FacetNormal(mesh)
+normal = ufl.FacetNormal(mesh)
 
 p = 3
 Uspace = dfx.fem.functionspace(mesh, ("CG", p))
@@ -82,12 +82,12 @@ bc = dfx.fem.dirichletbc(u_D, bc_dofs)
 def a_h(sigma, u, v):
     # Assumes strong boundary conditions for now
     return ufl.div(ufl.grad(u)) * ufl.div(ufl.grad(v)) * dx + \
-        -ufl.avg(ufl.div(ufl.grad(u))) * ufl.jump(ufl.grad(v), n) * dS + \
-        -ufl.avg(ufl.div(ufl.grad(v))) * ufl.jump(ufl.grad(u), n) * dS + \
-        sigma / ufl.FacetArea(mesh)("+") * ufl.jump(ufl.grad(u), n) * ufl.jump(ufl.grad(v), n) * dS + \
-        -ufl.div(ufl.grad(u)) * ufl.dot(ufl.grad(v), n) * ds + \
-        -ufl.div(ufl.grad(v)) * ufl.dot(ufl.grad(u), n) * ds + \
-        + sigma_bound / ufl.FacetArea(mesh) * ufl.dot(ufl.grad(u), n) * ufl.dot(ufl.grad(v), n) * ds
+        -ufl.avg(ufl.div(ufl.grad(u))) * ufl.jump(ufl.grad(v), normal) * dS + \
+        -ufl.avg(ufl.div(ufl.grad(v))) * ufl.jump(ufl.grad(u), normal) * dS + \
+        sigma / ufl.FacetArea(mesh)("+") * ufl.jump(ufl.grad(u), normal) * ufl.jump(ufl.grad(v), normal) * dS + \
+        -ufl.div(ufl.grad(u)) * ufl.dot(ufl.grad(v), normal) * ds + \
+        -ufl.div(ufl.grad(v)) * ufl.dot(ufl.grad(u), normal) * ds + \
+        + sigma_bound / ufl.FacetArea(mesh) * ufl.dot(ufl.grad(u), normal) * ufl.dot(ufl.grad(v), normal) * ds
         
 
 
@@ -100,7 +100,7 @@ F1 = alpha * a_h(sigma, uh, du) + \
     psih * du * ufl.dx + \
     -psih_last * du * ufl.dx + \
     -alpha*ufl.div(ufl.grad(du)) * g_D * ds + \
-    alpha*sigma_bound / ufl.FacetArea(mesh) * g_D * ufl.dot(ufl.grad(du), n) * ds
+    alpha*sigma_bound / ufl.FacetArea(mesh) * g_D * ufl.dot(ufl.grad(du), normal) * ds
 
 F2 = (uh - ufl.exp(psih) - phi) * dpsi * dx
 
@@ -160,7 +160,7 @@ num_linsolves = 0
 bc_fault_form = dfx.fem.form((uh - u_D) * (uh - u_D) * ds)
 bc_fault_hist = []
 
-clamp_bc_fault_form = dfx.fem.form(ufl.dot(ufl.grad(uh - u_D), n) * ufl.dot(ufl.grad(uh - u_D), n) * ds)
+clamp_bc_fault_form = dfx.fem.form(ufl.dot(ufl.grad(uh - u_D), normal) * ufl.dot(ufl.grad(uh - u_D), normal) * ds)
 clamp_bc_fault_hist = []
 
 while increment_norm > INCREMENT_TOL and iter < MAX_ITER:

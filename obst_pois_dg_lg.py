@@ -36,7 +36,8 @@ printroot(f"num local cells: {comm.gather(mesh.topology.index_map(mesh.topology.
 dx = ufl.Measure("dx", domain=mesh)
 dS = ufl.Measure("dS", domain=mesh)
 ds = ufl.Measure("ds", domain=mesh)
-n = ufl.FacetNormal(mesh)
+
+normal = ufl.FacetNormal(mesh)
 
 p = 3
 Uspace = dfx.fem.functionspace(mesh, ("DG", p))
@@ -71,11 +72,11 @@ u_D.x.scatter_forward()
 
 def a_h(sigma, u, v):
     return ufl.inner(ufl.grad(u), ufl.grad(v)) * dx + \
-        -ufl.jump(ufl.inner(ufl.grad(u), n)) * ufl.jump(v) * dS + \
-        -ufl.jump(ufl.inner(ufl.grad(v), n)) * ufl.jump(u) * dS + \
+        -ufl.jump(ufl.inner(ufl.grad(u), normal)) * ufl.jump(v) * dS + \
+        -ufl.jump(ufl.inner(ufl.grad(v), normal)) * ufl.jump(u) * dS + \
         sigma / ufl.FacetArea(mesh)("+") * ufl.jump(u) * ufl.jump(v) * dS + \
-        -ufl.dot(ufl.grad(u), n) * v * ds + \
-        -ufl.dot(ufl.grad(v), n) * u * ds + \
+        -ufl.dot(ufl.grad(u), normal) * v * ds + \
+        -ufl.dot(ufl.grad(v), normal) * u * ds + \
         + sigma / ufl.FacetArea(mesh) * u * v * ds
         
 
@@ -88,7 +89,7 @@ sigma_bound = dfx.fem.Constant(mesh, sigma.value)
 
 F1 = a_h(sigma, uh, du) + \
     -lambda_h * du * ufl.dx + \
-    -ufl.dot(ufl.grad(du), n) * u_D * ds + \
+    -ufl.dot(ufl.grad(du), normal) * u_D * ds + \
     sigma_bound / ufl.FacetArea(mesh) * u_D * du * ds
 
 F2 = (uh - ufl.exp(psih_last - alpha * lambda_h) - phi) * dpsi * dx
