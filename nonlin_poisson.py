@@ -76,13 +76,21 @@ problem = dfpetsc.NonlinearProblem(
 
 stdout.flush()
 
+num_linsolves = 0
+
 problem.solve()
 converged = problem.solver.getConvergedReason()
 num_iter = problem.solver.getIterationNumber()
+num_linsolves += problem.solver.getLinearSolveIterations()
 
 
 
 printroot(f"Solve converged: {converged}, num iterations: {num_iter}")
+
+print(f"Number of linear solves: {num_linsolves}")
+
+f_el = fspace.element.basix_element
+print(f"F space element: {f_el.family.name}, degree: {f_el.degree}, discontinuous: {f_el.discontinuous}")
 
 
 error_sq = dfx.fem.assemble_scalar(dfx.fem.form(ufl.inner(uh - u_ex, uh - u_ex) * ufl.dx))

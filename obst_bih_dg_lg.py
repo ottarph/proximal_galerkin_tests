@@ -41,6 +41,7 @@ ds = ufl.Measure("ds", domain=mesh)
 n = ufl.FacetNormal(mesh)
 
 p = 3
+assert p >= 2, "Polynomial degree must be at least 2 for biharmonic problem with DG formulation."
 Uspace = dfx.fem.functionspace(mesh, ("CG", p))
 Wspace = dfx.fem.functionspace(mesh, ("DG", 0))
 
@@ -159,6 +160,7 @@ bc_fault_hist = []
 clamp_bc_fault_form = dfx.fem.form(ufl.dot(ufl.grad(uh - u_D), n) * ufl.dot(ufl.grad(uh - u_D), n) * ds)
 clamp_bc_fault_hist = []
 
+num_linsolves = 0
 while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     uh_last.x.array[:] = uh.x.array
     psih_last.x.array[:] = psih_last.x.array[:] - alpha.value * lambda_h.x.array[:]
@@ -169,6 +171,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     problem.solve()
     converged = problem.solver.getConvergedReason()
     num_iter = problem.solver.getIterationNumber()
+    num_linsolves += problem.solver.getLinearSolveIterations()
 
     increment_norm = np.sqrt(comm.allreduce(dfx.fem.assemble_scalar(increment_form)))
 
@@ -210,6 +213,12 @@ print(f"{uh.x.array.shape = }, {lambda_h.x.array.shape = }")
 print(f"{lambda_h.x.array.min() = :.2e}, {lambda_h.x.array.max() = :.2e}")
 print(f"{np.any(np.isnan(lambda_h.x.array)) = }, {np.any(np.isinf(lambda_h.x.array)) = }")
 print(f"{np.exp(-alpha.value * lambda_h.x.array).min() = :.2e}, {np.exp(-alpha.value * lambda_h.x.array).max() = :.2e}")
+
+U_el = Uspace.element.basix_element
+W_el = Wspace.element.basix_element
+print(f"U element: {U_el.family.name}, degree: {U_el.degree}, discontinuous: {U_el.discontinuous}")
+print(f"W element: {W_el.family.name}, degree: {W_el.degree}, discontinuous: {W_el.discontinuous}")
+print(f"Number of linear solves: {num_linsolves}")
 
 if comm.rank == 0:
 

@@ -142,6 +142,8 @@ iter = 0
 increment_hist = []
 error_hist = []
 
+num_linsolves = 0
+
 while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     uh_last.x.array[:] = uh.x.array
     psih_last.x.array[:] = psih.x.array
@@ -152,6 +154,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     problem.solve()
     converged = problem.solver.getConvergedReason()
     num_iter = problem.solver.getIterationNumber()
+    num_linsolves += problem.solver.getLinearSolveIterations()
 
     increment_norm = np.sqrt(comm.allreduce(dfx.fem.assemble_scalar(increment_form)))
     error = np.sqrt(comm.allreduce(dfx.fem.assemble_scalar(error_form)))
@@ -175,6 +178,12 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
         break
 
 
+
+U_el = Uspace.element.basix_element
+W_el = Wspace.element.basix_element
+print(f"U element: {U_el.family.name}, degree: {U_el.degree}, discontinuous: {U_el.discontinuous}")
+print(f"W element: {W_el.family.name}, degree: {W_el.degree}, discontinuous: {W_el.discontinuous}")
+print(f"Number of linear solves: {num_linsolves}")
 
 num_local_cells = mesh.topology.index_map(mesh.topology.dim).size_local
 cell_bound_dofs = mesh.geometry.dofmap[:num_local_cells]

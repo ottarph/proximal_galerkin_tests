@@ -147,6 +147,8 @@ iter = 0
 
 increment_hist = []
 
+num_linsolves = 0
+
 while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     uh_last.x.array[:] = uh.x.array
     psih_last.x.array[:] = psih.x.array
@@ -157,6 +159,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     problem.solve()
     converged = problem.solver.getConvergedReason()
     num_iter = problem.solver.getIterationNumber()
+    num_linsolves += problem.solver.getLinearSolveIterations()
 
     increment_norm = np.sqrt(comm.allreduce(dfx.fem.assemble_scalar(increment_form)))
 
@@ -187,6 +190,12 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
 
 writer_u.close()
 writer_psi.close()
+
+U_el = Uspace.element.basix_element
+W_el = Wspace.element.basix_element
+print(f"U element: {U_el.family.name}, degree: {U_el.degree}, discontinuous: {U_el.discontinuous}")
+print(f"W element: {W_el.family.name}, degree: {W_el.degree}, discontinuous: {W_el.discontinuous}")
+print(f"Number of linear solves: {num_linsolves}")
 
 
 if comm.rank == 0:

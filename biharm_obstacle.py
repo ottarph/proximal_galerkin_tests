@@ -64,6 +64,12 @@ Psispace = dfx.fem.functionspace(mesh, ("DG", 0))
 Psispace = dfx.fem.functionspace(mesh, ("CG", p - 1))
 MixedSpace = ufl.MixedFunctionSpace(Uspace, Vspace, Psispace)
 
+# Ensure polynomial degrees are sufficient for biharmonic discretization
+U_el = Uspace.element.basix_element
+V_el = Vspace.element.basix_element
+assert U_el.degree >= 2, "Polynomial degree must be at least 2 for Uspace in biharmonic problem."
+assert V_el.degree >= 2, "Polynomial degree must be at least 2 for Vspace in mixed biharmonic discretization."
+
 
 
 uh = dfx.fem.Function(Uspace, name="u")
@@ -140,6 +146,8 @@ iter = 0
 
 increment_hist = []
 
+num_linsolves = 0
+
 while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     uh_last.x.array[:] = uh.x.array
     vh_last.x.array[:] = vh.x.array
@@ -152,6 +160,7 @@ while increment_norm > INCREMENT_TOL and iter < MAX_ITER:
     problem.solve()
     converged = problem.solver.getConvergedReason()
     num_iter = problem.solver.getIterationNumber()
+    num_linsolves += problem.solver.getLinearSolveIterations()
 
     increment_norm = np.sqrt(comm.allreduce(dfx.fem.assemble_scalar(increment_form)))
 
@@ -191,6 +200,14 @@ printroot(f"{uh.x.array.shape = }, {vh.x.array.shape = }, {psih.x.array.shape = 
 writer_u.close()
 writer_v.close()
 writer_psi.close()
+
+U_el = Uspace.element.basix_element
+V_el = Vspace.element.basix_element
+Psi_el = Psispace.element.basix_element
+print(f"U element: {U_el.family.name}, degree: {U_el.degree}, discontinuous: {U_el.discontinuous}")
+print(f"V element: {V_el.family.name}, degree: {V_el.degree}, discontinuous: {V_el.discontinuous}")
+print(f"Psi element: {Psi_el.family.name}, degree: {Psi_el.degree}, discontinuous: {Psi_el.discontinuous}")
+print(f"Number of linear solves: {num_linsolves}")
 
 plt.figure()
 plt.semilogy(np.arange(iter), np.array(increment_hist), 'k-')
