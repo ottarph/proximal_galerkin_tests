@@ -19,13 +19,13 @@ from mpi4py import MPI
 
 from dg_optpar import get_dg_penalty_parameters_triangle
 
-N = 20
-p = 3
+N = 40
+p = 2
 
 alpha_0 = 1.0e0
 alpha_scaling = 1.0
 
-LVPP_IT_TOL = 1e-4
+LVPP_IT_TOL = 1e-6
 LVPP_MAX_IT = 20
 LVPP_IT_NORM = "H1"
 
@@ -36,7 +36,7 @@ petsc_options = {
     "snes_stol": 1e-8,
     "snes_atol": 1e-8,
     "snes_rtol": 0.0,
-    "snes_max_it": 50,
+    "snes_max_it": 200,
 
     "ksp_type": "preonly",
     "pc_type": "lu",
@@ -51,20 +51,20 @@ mesh = dfx.mesh.create_rectangle(MPI.COMM_WORLD, [[-4.0, -4.0], [4.0, 4.0]], [N,
 mesh.topology.create_connectivity(mesh.topology.dim, mesh.topology.dim - 1)
 mesh.topology.create_connectivity(mesh.topology.dim - 1, mesh.topology.dim)
 
-Uspace = dfx.fem.functionspace(mesh, ("CG", p))
+Yspace = dfx.fem.functionspace(mesh, ("CG", p))
 Wspace = dfx.fem.functionspace(mesh, ("DG", 0))
 
 
-u_D = dfx.fem.Function(Uspace, name="u_D")
-u_D.x.array[:] = 0.0
+y_D = dfx.fem.Function(Yspace, name="y_D")
+y_D.x.array[:] = 0.0
 
 
 bc_ents = dfx.mesh.exterior_facet_indices(mesh.topology)
-bc_dofs = dfx.fem.locate_dofs_topological(Uspace, 1, bc_ents)
-u_bc = dfx.fem.dirichletbc(u_D, bc_dofs)
+bc_dofs = dfx.fem.locate_dofs_topological(Yspace, 1, bc_ents)
+y_bc = dfx.fem.dirichletbc(y_D, bc_dofs)
 
 
-sigma, sigma_bound = get_dg_penalty_parameters_triangle(mesh, 2.0, p)
+sigma, sigma_bound = get_dg_penalty_parameters_triangle(mesh, 3.0, p)
 
 normal = ufl.FacetNormal(mesh)
 
@@ -145,16 +145,16 @@ def y_d_function(x):
               ufl.conditional(r2 <= 9.0, val_two, 
                                      val_three))
 
-y_bar = dfx.fem.Function(Uspace, name="y_bar")
-y_bar_expr = dfx.fem.Expression(y_bar_function(ufl, ufl.SpatialCoordinate(mesh)), Uspace.element.interpolation_points)
+y_bar = dfx.fem.Function(Yspace, name="y_bar")
+y_bar_expr = dfx.fem.Expression(y_bar_function(ufl, ufl.SpatialCoordinate(mesh)), Yspace.element.interpolation_points)
 y_bar.interpolate(y_bar_expr)
-u_bar = dfx.fem.Function(Uspace, name="u_bar")
-u_bar_expr = dfx.fem.Expression(u_bar_function(ufl.SpatialCoordinate(mesh)), Uspace.element.interpolation_points)
+u_bar = dfx.fem.Function(Yspace, name="u_bar")
+u_bar_expr = dfx.fem.Expression(u_bar_function(ufl.SpatialCoordinate(mesh)), Yspace.element.interpolation_points)
 u_bar.interpolate(u_bar_expr)
-y_d = dfx.fem.Function(Uspace, name="y_d")
-y_d_expr = dfx.fem.Expression(y_d_function(ufl.SpatialCoordinate(mesh)), Uspace.element.interpolation_points)
+y_d = dfx.fem.Function(Yspace, name="y_d")
+y_d_expr = dfx.fem.Expression(y_d_function(ufl.SpatialCoordinate(mesh)), Yspace.element.interpolation_points)
 y_d.interpolate(y_d_expr)
-obstacle = dfx.fem.Function(Uspace, name="obstacle")
+obstacle = dfx.fem.Function(Yspace, name="obstacle")
 obstacle.interpolate(lambda x: obstacle_function(x))
 
 
@@ -165,12 +165,12 @@ writer.close()
 beta = dfx.fem.Constant(mesh, 1.0)
 alpha = dfx.fem.Constant(mesh, alpha_0)
 
-y = dfx.fem.Function(Uspace, name="y")
-y_old = dfx.fem.Function(Uspace, name="y_old")
+y = dfx.fem.Function(Yspace, name="y")
+y_old = dfx.fem.Function(Yspace, name="y_old")
 lambda_ = dfx.fem.Function(Wspace, name="lambda")
 psi_old = dfx.fem.Function(Wspace, name="psi_old")
 
-MixedSpace = ufl.MixedFunctionSpace(Uspace, Wspace)
+MixedSpace = ufl.MixedFunctionSpace(Yspace, Wspace)
 dy, dpsi = ufl.TestFunctions(MixedSpace)
 
 
@@ -184,7 +184,7 @@ residual += y * dpsi * ufl.dx
 residual -= (obstacle - ufl.exp(-psi_old + alpha * lambda_)) * dpsi * ufl.dx
 
 
-problem = dfpetsc.NonlinearProblem(ufl.extract_blocks(residual), [y, lambda_], bcs=[u_bc],
+problem = dfpetsc.NonlinearProblem(ufl.extract_blocks(residual), [y, lambda_], bcs=[y_bc],
                     petsc_options_prefix=petsc_prefix, petsc_options=petsc_options)
 
 
@@ -193,11 +193,30 @@ it_norm_form = dfx.fem.form(ufl.inner(
     ufl.grad(y - y_old), ufl.grad(y - y_old)) * ufl.dx
 )
 
+Uspace = dfx.fem.functionspace(mesh, ("DG", p-2))
+u = dfx.fem.Function(Uspace, name="u")
+u_expr = dfx.fem.Expression(-ufl.div(ufl.grad(y)), Uspace.element.interpolation_points)
+
+y_rec = dfx.fem.Function(Yspace, name="y_rec")
+trial_rec, test_rec = ufl.TrialFunction(Yspace), ufl.TestFunction(Yspace)
+a_reconstruct = ufl.inner(ufl.grad(trial_rec), ufl.grad(test_rec)) * ufl.dx
+L_reconstruct = ufl.inner(u, test_rec) * ufl.dx
+problem_reconstruct = dfpetsc.LinearProblem(a_reconstruct, L_reconstruct, u=y_rec, bcs=[y_bc], 
+                            petsc_options_prefix="reconstruct_", petsc_options={
+    "ksp_type": "preonly",
+    "pc_type": "lu",
+    "pc_factor_mat_solver_type": "mumps",
+})
+
 
 writer_y = dfx.io.VTXWriter(mesh.comm, "output/opt_control_y.bp", [y])
 writer_l = dfx.io.VTXWriter(mesh.comm, "output/opt_control_l.bp", [lambda_])
+writer_u = dfx.io.VTXWriter(mesh.comm, "output/opt_control_u.bp", [u])
+writer_y_rec = dfx.io.VTXWriter(mesh.comm, "output/opt_control_y_rec.bp", [y_rec])
 
 
+total_it = 0
+total_linsolves = 0
 it_norm = np.inf
 i = 0
 while it_norm > LVPP_IT_TOL and i < LVPP_MAX_IT:
@@ -212,14 +231,23 @@ while it_norm > LVPP_IT_TOL and i < LVPP_MAX_IT:
     converged = problem.solver.getConvergedReason()
     num_iter = problem.solver.getIterationNumber()
     num_linsolves = problem.solver.getLinearSolveIterations()
+    total_it += num_iter
+    total_linsolves += num_linsolves
 
     if converged < 0:
         if mesh.comm.rank == 0:
             print(f"LVPP iteration {i} did not converge, reason: {converged}")
         break
 
+    print(f"{converged = }, {num_iter = }, {num_linsolves = }")
+
+    u.interpolate(u_expr)
+    problem_reconstruct.solve()
+
     writer_y.write(i)
     writer_l.write(i)
+    writer_u.write(i)
+    writer_y_rec.write(i)
 
     it_norm = np.sqrt(mesh.comm.allreduce(dfx.fem.assemble_scalar(it_norm_form), op=MPI.SUM))
 
@@ -231,3 +259,8 @@ while it_norm > LVPP_IT_TOL and i < LVPP_MAX_IT:
 
 writer_y.close()
 writer_l.close()
+writer_u.close()
+writer_y_rec.close()
+
+if mesh.comm.rank == 0:
+    print(f"{i = }, {it_norm = :.2e}, {alpha.value = :.1e}, {total_it = }, {total_linsolves = }")
